@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { createLabServer } from './server.mjs';
 
-async function harness(t) {
+async function harness(t, roomSettings = {}) {
   let now = 1_800_000_000_000;
   const server = createLabServer({ clock: () => now });
   server.listen(0, '127.0.0.1');
@@ -21,7 +21,7 @@ async function harness(t) {
     return body;
   }
 
-  const hunter = await call('create', null, { consent: true, mode: 'simulation' }, 201);
+  const hunter = await call('create', null, { consent: true, mode: 'simulation', ...roomSettings }, 201);
   const runner = await call('join', null, { code: hunter.code, consent: true }, 201);
   return {
     hunter, runner, call,
@@ -44,7 +44,10 @@ test('the server offers a close tag and shares a coordinate-free recap with the 
   const hunterView = await call('state', hunter);
   assert.deepEqual(Object.keys(hunterView.otherFix).sort(), ['accuracy', 'ageMs']);
   assert.equal(hunterView.tag, true);
-  assert.equal((await call('state', runner)).tag, false);
+  assert.equal(hunterView.tagRemainingMs, 5000);
+  const runnerView = await call('state', runner);
+  assert.equal(runnerView.tag, false);
+  assert.equal(runnerView.tagRemainingMs, 0);
   await call('shown', hunter, { id, latencyMs: 1100 });
   assert.deepEqual(await call('tag', hunter, { id }), { attempt: 'hit' });
   assert.equal((await call('state', runner)).trial.tagged, true);
@@ -97,4 +100,65 @@ test('hold requires sustained range and withdrawing a fix closes a pending tag',
   assert.deepEqual(await call('tag', hunter, { id }), { attempt: 'miss' });
   await call('close', hunter);
   await call('state', runner, {}, 404);
+});
+
+test('the Hunter locks one shared play area and a close pair outside it cannot TAG', async t => {
+  const { call, hunter, runner, fix, start, elapsed } = await harness(t, { areaRadius: 100 });
+  await call('create', null, { consent: true, mode: 'simulation', areaRadius: 75 }, 400);
+  await fix(runner, 140);
+  await fix(hunter, 0, 30);
+  assert.equal((await call('state', runner)).area, null);
+  const trial = { trueDistance: 5, radius: 10, holdMs: 0, site: 'open' };
+  await call('start', hunter, trial, 409);
+
+  elapsed(50);
+  await fix(hunter, 3);
+  const expected = { lat: 18, lng: 73, radius: 100 };
+  for (const player of [hunter, runner]) assert.deepEqual((await call('state', player)).area, expected);
+  elapsed(50);
+  await fix(hunter, 145);
+  await start(trial);
+  assert.equal((await call('state', hunter)).tag, false);
+
+  elapsed(50);
+  await fix(runner, 90);
+  await fix(hunter, 94);
+  const active = await call('state', hunter);
+  assert.deepEqual(active.area, expected);
+  assert.equal(active.tag, true);
+
+  elapsed(50);
+  await fix(runner, 102);
+  const latest = await call('state', hunter);
+  assert.equal(latest.tag, false);
+  assert.deepEqual(await call('tag', hunter, { id: active.trial.id }), { attempt: 'miss' });
+});
+
+test('a host survey is validated and shared only with the paired room', async t => {
+  const feature = {
+    type: 'Feature',
+    properties: { kind: 'landmark', name: '  Survey point  ', extra: 'discarded' },
+    geometry: { type: 'Point', coordinates: [73, 18, 17] },
+  };
+  const survey = { type: 'FeatureCollection', features: [feature] };
+  const { call, hunter, runner } = await harness(t, { survey });
+  const expected = {
+    type: 'FeatureCollection',
+    features: [{
+      ...feature, properties: { kind: 'landmark', name: 'Survey point' },
+      geometry: { type: 'Point', coordinates: [73, 18] },
+    }],
+  };
+  for (const player of [hunter, runner]) {
+    assert.deepEqual(await call('site-map', player), expected);
+    const state = await call('state', player);
+    assert.equal(state.hasSurvey, true);
+    assert.equal(state.survey, undefined);
+  }
+  await call('site-map', { code: hunter.code }, {}, 403);
+  const invalid = { ...survey, features: [{ ...feature, geometry: { type: 'Point', coordinates: [181, 18] } }] };
+  await call('create', null, { consent: true, mode: 'simulation', survey: invalid }, 400);
+  await call('create', null, { consent: true, mode: 'simulation', survey: null }, 400);
+  await call('close', hunter);
+  await call('site-map', runner, {}, 404);
 });

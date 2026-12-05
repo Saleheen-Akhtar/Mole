@@ -1,25 +1,41 @@
+// leak-class: secret
 import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { areaRadii, defaultAreaRadius, distanceBetween, fixAccuracyForArea, isInArea, makePlayArea } from './public/play-area.js';
+import { maxSurveyBytes, readSurvey } from './public/survey.js';
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const trialLength = 15_000;
 const fixLifetime = 10_000;
+const tagWindow = 5000;
 const maxRooms = 64;
 const routes = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
-  '/location-map.js': ['location-map.js', 'text/javascript'],
+  '/play-area.js': ['play-area.js', 'text/javascript'],
+  '/survey.js': ['survey.js', 'text/javascript'],
+  '/india-overview.geojson': ['india-overview.geojson', 'application/geo+json'],
+  '/sites/church-street.geojson': ['sites/church-street.geojson', 'application/geo+json'],
+  '/sites/CDLA-Permissive-2.0.md': ['sites/CDLA-Permissive-2.0.md', 'text/plain'],
   '/style.css': ['style.css', 'text/css'],
-  '/vendor/leaflet/leaflet.css': ['vendor/leaflet/leaflet.css', 'text/css'],
-  '/vendor/leaflet/leaflet.js': ['vendor/leaflet/leaflet.js', 'text/javascript'],
-  '/vendor/leaflet/LICENSE': ['vendor/leaflet/LICENSE', 'text/plain'],
+  '/tokens.css': ['tokens.css', 'text/css'],
+  '/map/panel.css': ['map/panel.css', 'text/css'],
+  '/map/glass.css': ['map/glass.css', 'text/css'],
+  '/vendor/maplibre/maplibre-gl.css': ['vendor/maplibre/maplibre-gl.css', 'text/css'],
+  '/vendor/maplibre/maplibre-gl.js': ['vendor/maplibre/maplibre-gl.js', 'text/javascript'],
+  '/vendor/maplibre/LICENSE.txt': ['vendor/maplibre/LICENSE.txt', 'text/plain'],
 };
-const staticFiles = new Map(Object.entries(routes).map(([path, [file, type]]) => [
-  path, [readFileSync(new URL(`public/${file}`, import.meta.url)), type],
-]));
+for (const name of ['index', 'engine', 'style', 'camera', 'own-position', 'quality', 'glass-lens', 'labels', 'context-layers', 'building-layers', 'area-layer']) {
+  routes[`/map/${name}.js`] = [`map/${name}.js`, 'text/javascript'];
+}
+const staticFiles = new Map(Object.entries(routes).map(([path, [file, type]]) => {
+  const bytes = readFileSync(new URL(`public/${file}`, import.meta.url));
+  return [path, { bytes, compressed: gzipSync(bytes), type }];
+}));
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -30,13 +46,6 @@ class RequestError extends Error {
 
 function fail(status, message) {
   throw new RequestError(status, message);
-}
-
-function separation(a, b) {
-  const rad = Math.PI / 180;
-  const center = Math.sin((b.lat - a.lat) * rad / 2) ** 2
-    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2;
-  return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, center)));
 }
 
 function recentFix(fix, now) {
@@ -51,13 +60,14 @@ function quality(fix, now) {
 function eligibleFixes(room, now) {
   const a = recentFix(room.hunter.fix, now);
   const b = recentFix(room.runner?.fix, now);
-  return a && b && a.accuracy <= 10 && b.accuracy <= 10 ? [a, b] : null;
+  return a && b && a.accuracy <= 10 && b.accuracy <= 10
+    && isInArea(room.area, a) && isInArea(room.area, b) ? [a, b] : null;
 }
 
 function checkRange(room, now) {
   const trial = room.trial;
   const pair = eligibleFixes(room, now);
-  if (!pair || separation(...pair) > trial.radius) {
+  if (!pair || distanceBetween(...pair) > trial.radius) {
     trial.inRangeSince = null;
     if (trial.offerAt !== null) trial.offerClosed = true;
     return false;
@@ -71,7 +81,7 @@ function offerTag(room, now) {
   trial.inRangeSince ??= now;
   if (now - trial.inRangeSince < trial.holdMs) return false;
   trial.offerAt ??= now;
-  return now - trial.offerAt < 5000;
+  return now - trial.offerAt < tagWindow;
 }
 
 function result(trial) {
@@ -96,10 +106,13 @@ function snapshot(room, player, now) {
   const isHunter = player === room.hunter;
   const active = Boolean(trial && now < trial.endsAt);
   if (active && eligibleFixes(room, now)) trial.goodDuring = true;
+  const tag = isHunter && active ? offerTag(room, now) : false;
   return {
     code: room.code,
     role: isHunter ? 'hunter' : 'runner',
     mode: room.mode,
+    area: room.area,
+    hasSurvey: Boolean(room.survey),
     paired: Boolean(room.runner),
     ownFix: quality(player.fix, now),
     otherFix: quality((isHunter ? room.runner : room.hunter)?.fix, now),
@@ -108,7 +121,8 @@ function snapshot(room, player, now) {
       remainingMs: Math.max(0, trial.endsAt - now),
       tagged: trial.attempt === 'hit',
     } : null,
-    tag: isHunter && active ? offerTag(room, now) : false,
+    tag,
+    tagRemainingMs: tag ? Math.max(0, Math.min(trial.endsAt, trial.offerAt + tagWindow) - now) : 0,
     results: isHunter ? room.trials.filter(item => now >= item.endsAt).map(result) : [],
   };
 }
@@ -117,25 +131,27 @@ function createPlayer() {
   return { token: randomBytes(24).toString('hex'), fix: null };
 }
 
-function write(response, status, data, type = 'application/json') {
-  const isPage = type === 'text/html';
+function write(response, status, data, type = 'application/json', gzip = false) {
   response.writeHead(status, {
     'Content-Type': `${type}; charset=utf-8`,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': isPage ? 'strict-origin-when-cross-origin' : 'no-referrer',
-    'Content-Security-Policy': "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'Referrer-Policy': type === 'text/html' ? 'strict-origin-when-cross-origin' : 'no-referrer',
+    'Content-Security-Policy': "default-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    ...(type !== 'application/json' && { Vary: 'Accept-Encoding' }),
+    ...(gzip && { 'Content-Encoding': 'gzip' }),
   });
   response.end(type === 'application/json' ? JSON.stringify(data) : data);
 }
 
-async function readBody(request) {
+async function readBody(request, limit) {
   if (request.headers['content-type'] !== 'application/json') fail(415, 'Expected JSON.');
+  if (Number(request.headers['content-length']) > limit) fail(413, 'Request is too large.');
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 2048) fail(413, 'Request is too large.');
+    if (size > limit) fail(413, 'Request is too large.');
     chunks.push(chunk);
   }
   let data;
@@ -163,23 +179,31 @@ export function createLabServer({ clock = Date.now, tls } = {}) {
   async function handle(request, response) {
     const path = new URL(request.url, 'http://localhost').pathname;
     if (request.method === 'GET' && staticFiles.has(path)) {
-      const [content, type] = staticFiles.get(path);
-      return write(response, 200, content, type);
+      const { bytes, compressed, type } = staticFiles.get(path);
+      const gzip = (request.headers['accept-encoding'] ?? '').split(',').some(entry => /^\s*gzip\s*(?:;\s*q=(?!0(?:\.0*)?\s*$)[\d.]+)?\s*$/i.test(entry));
+      return write(response, 200, gzip ? compressed : bytes, type, gzip);
     }
     if (request.method !== 'POST' || !path.startsWith('/api/')) fail(404, 'Page not found.');
-    const body = await readBody(request);
+    const body = await readBody(request, path === '/api/create' ? maxSurveyBytes + 2048 : 2048);
     const now = clock();
     prune(now);
 
     if (path === '/api/create') {
       if (!['gps', 'simulation'].includes(body.mode) || body.consent !== true) fail(400, 'Select a mode and confirm consent.');
+      const areaRadius = body.areaRadius ?? defaultAreaRadius;
+      if (!areaRadii.includes(areaRadius)) fail(400, 'Choose a supported play-area radius.');
       if (rooms.size >= maxRooms) fail(503, 'The lab is full. Try again after another session ends.');
+      let survey = null;
+      if (body.survey !== undefined) {
+        try { survey = readSurvey(body.survey); }
+        catch (error) { fail(400, error.message); }
+      }
       let code;
       do {
         code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join('');
       } while (rooms.has(code));
       const hunter = createPlayer();
-      rooms.set(code, { code, mode: body.mode, hunter, runner: null, createdAt: now, lastSeen: now, trial: null, trials: [] });
+      rooms.set(code, { code, mode: body.mode, areaRadius, area: null, survey, hunter, runner: null, createdAt: now, lastSeen: now, trial: null, trials: [] });
       return write(response, 201, { code, token: hunter.token, mode: body.mode });
     }
 
@@ -203,13 +227,18 @@ export function createLabServer({ clock = Date.now, tls } = {}) {
     switch (path) {
       case '/api/state':
         return write(response, 200, snapshot(room, player, now));
+      case '/api/site-map':
+        return write(response, 200, room.survey);
       case '/api/fix': {
         const { lat, lng, accuracy, ageMs, mode } = body;
         if (mode !== room.mode || ![lat, lng, accuracy, ageMs].every(Number.isFinite)
           || Math.abs(lat) > 90 || Math.abs(lng) > 180 || accuracy < 0 || ageMs < 0 || ageMs >= fixLifetime) {
           fail(400, 'Location fix is invalid or stale.');
         }
-        if (!player.fix || now - ageMs > player.fix.at) player.fix = { lat, lng, accuracy, at: now - ageMs };
+        if (!player.fix || now - ageMs > player.fix.at) {
+          player.fix = { lat, lng, accuracy, at: now - ageMs };
+          if (isHunter && !room.area && accuracy <= fixAccuracyForArea) room.area = makePlayArea(player.fix, room.areaRadius);
+        }
         if (trial && now < trial.endsAt) {
           if (eligibleFixes(room, now)) trial.goodDuring = true;
           checkRange(room, now);
@@ -238,6 +267,7 @@ export function createLabServer({ clock = Date.now, tls } = {}) {
         fail(400, 'Choose a supported distance, radius, hold and site.');
       }
       if (!room.runner || (trial && now < trial.endsAt)) fail(409, 'Wait for the Runner or the active trial to finish.');
+      if (!room.area) fail(409, 'Wait for the Hunter’s GPS to lock the play area.');
       if (room.trials.length >= 250) fail(409, 'Export the results and start a new session.');
       const goodAtMark = Boolean(eligibleFixes(room, now));
       room.trial = {

@@ -1,0 +1,16 @@
+.glass {
+  background: var(--paper);
+  border: 1px solid var(--ink-600);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+}
+[data-glass='1'] .glass,
+[data-glass='2'] .glass {
+  background: var(--glass-bg-text);
+  border-color: var(--glass-border);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+[data-glass='2'] .glass[data-refract] {
+  backdrop-filter: url(#glass-lens) blur(4px) saturate(var(--glass-saturate));
+}
+.glass-lens { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }

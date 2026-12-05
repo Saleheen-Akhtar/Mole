@@ -1,0 +1,38 @@
+:root {
+  --ink-900: #0e1b17;
+  --ink-600: #42554d;
+  --paper: #fffefa;
+  --white: #fff;
+  --app-bg: #f3f5ef;
+  --brand: #114f39;
+  --accent: #b6eb7a;
+  --focus: #0a84ff;
+  --location-blue: #0069dc;
+  --rule: #c7d1c9;
+  --control-border: #71857a;
+  --danger: #ff2d55;
+  --danger-bg: #fff1eb;
+  --danger-ink: #58231a;
+  --tag-border: #709f45;
+  --tag-shadow: 0 3px 14px #1c342a3b;
+  --map-backdrop: #e7eee3;
+  --map-grid: #fff7;
+  --map-hover: #e8f2ff;
+  --map-dot-shadow: #15394d76;
+  --glass-bg: rgb(255 255 255 / .62);
+  --glass-bg-text: rgb(255 255 255 / .78);
+  --glass-border: rgb(255 255 255 / .55);
+  --glass-blur: 18px;
+  --glass-saturate: 1.6;
+  --glass-edge: inset 0 1px 0 rgb(255 255 255 / .8), inset 0 -1px 0 rgb(0 0 0 / .06);
+  --glass-shadow: 0 8px 28px rgb(10 30 22 / .18);
+  --radius-panel: 20px;
+  --radius-pill: 999px;
+}
+[data-theme='sunlight'] {
+  --app-bg: #fff;
+  --paper: #fff;
+  --rule: #5b6f65;
+  --ink-900: #0b1512;
+  --ink-600: #35473f;
+}

@@ -1,0 +1,135 @@
+.map-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-bottom: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--map-backdrop);
+}
+.map-stage { position: relative; height: clamp(20rem, 64dvh, 38rem); overflow: hidden; }
+.map-canvas, .map-empty { position: absolute; inset: 0; }
+.map-canvas.maplibregl-map { position: absolute; z-index: 0; background: var(--map-backdrop); }
+.map-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .75rem;
+  padding: 3rem 1rem 1rem;
+  color: var(--ink-600);
+  background-image: linear-gradient(var(--map-grid) 1px, transparent 1px), linear-gradient(90deg, var(--map-grid) 1px, transparent 1px);
+  background-size: 2rem 2rem;
+  text-align: center;
+}
+.map-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--location-blue);
+}
+.location-arrow {
+  display: block;
+  width: 1.2rem;
+  height: 1.2rem;
+  background: currentColor;
+  clip-path: polygon(94% 6%, 76% 96%, 54% 58%, 7% 35%);
+}
+.map-empty button { border-radius: var(--radius-pill); padding-inline: 1.15rem; }
+.map-canvas:not([hidden]) + .map-empty {
+  inset: auto 5rem 4.5rem .75rem;
+  display: block;
+  z-index: 1;
+  padding: 0;
+  background: none;
+  text-align: left;
+  pointer-events: none;
+}
+.map-canvas:not([hidden]) + .map-empty .map-empty-icon,
+.map-canvas:not([hidden]) + .map-empty:has(#enable:not([hidden])) p { display: none; }
+.map-canvas:not([hidden]) + .map-empty button { pointer-events: auto; }
+.map-canvas:not([hidden]) + .map-empty p {
+  width: fit-content;
+  border-radius: var(--radius-panel);
+  padding: .55rem .75rem;
+  background: var(--paper);
+}
+.map-header {
+  position: absolute;
+  z-index: 1;
+  inset: .75rem .75rem auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: .5rem;
+  pointer-events: none;
+}
+.map-header h2, .map-status, .map-data-status {
+  border-radius: var(--radius-pill);
+  padding: .5rem .75rem;
+  color: var(--ink-900);
+  font-size: .875rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.map-status { display: flex; align-items: center; gap: .4rem; }
+.map-status::before { content: ''; width: .45rem; height: .45rem; border-radius: 50%; background: var(--focus); }
+.map-status:not([data-tone='live'])::before { background: var(--ink-600); }
+.map-data-status { position: absolute; top: 4rem; left: .75rem; z-index: 1; background: var(--paper); }
+.map-controls {
+  position: absolute;
+  right: .75rem;
+  bottom: .75rem;
+  z-index: 1;
+  display: grid;
+  gap: .5rem;
+  padding: .3rem;
+  border-radius: var(--radius-panel);
+}
+.map-controls button {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  min-height: 3rem;
+  padding: 0;
+  color: var(--ink-900);
+  background: transparent;
+  border-radius: .75rem;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.map-controls button:hover:not(:disabled) { filter: none; background: var(--map-hover); }
+.map-controls button:focus-visible { outline-offset: -3px; }
+.map-controls [aria-pressed='true'] { color: var(--location-blue); }
+.map-controls[data-context='country'] { grid-auto-flow: column; gap: 0; padding: .25rem; }
+.map-controls[data-context='country'] button { width: 2.75rem; min-height: 2.75rem; }
+#map-overview { font-size: .85rem; font-weight: 740; }
+.map-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem;
+  padding: .58rem .85rem;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink-600);
+  font-size: .78rem;
+}
+.map-footer p { margin: 0; }
+#map-scale { flex: none; font-variant-numeric: tabular-nums; }
+.current-position {
+  width: 1.2rem;
+  height: 1.2rem;
+  border: 3px solid var(--white);
+  border-radius: 50%;
+  background: var(--focus);
+  box-shadow: 0 1px 6px var(--map-dot-shadow);
+}
+.current-position:not([data-tone='live']) { background: var(--ink-600); }
+.map-settings { display: grid; gap: .5rem; margin-top: 1rem; }
+.map-sunlight { display: flex; align-items: center; gap: .5rem; min-height: 3rem; }
+.map-sunlight input { width: 1.15rem; height: 1.15rem; accent-color: var(--brand); }
+.quality-notice { margin: -.5rem 0 1rem; color: var(--ink-600); font-size: .875rem; }
