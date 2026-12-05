@@ -64,7 +64,7 @@ Role split follows the rulebook: 5 players = 1 Hunter, 1 Mole, 3 Runners; 6 = 1,
 | Layer | Choice | Note |
 | --- | --- | --- |
 | Client | React + Vite + TypeScript, installable PWA | No app store |
-| Map | Leaflet + OpenStreetMap tiles | Public OSM tiles have a usage policy. Move to a keyed tile provider if traffic grows |
+| Map | MapLibre GL JS + OpenFreeMap vector tiles for the lab spike | See [DOC-06](<MOLE — 3D Map System (v0.1) (export).md>) for the 3D map and [DOC-05](<MOLE — Design System, Liquid Glass (v0.1) (export).md>) for its controls. Review basemap deployment against DOC-27 when available. |
 | Location | Geolocation API, watchPosition, high accuracy |  |
 | Haptics | Vibration API | Works on Android Chrome. iOS Safari has none: use sound and screen flash |
 | Keep awake | Screen Wake Lock API where supported |  |

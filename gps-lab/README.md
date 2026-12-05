@@ -1,6 +1,6 @@
 # MOLE two-phone GPS test
 
-This is the first technical checkpoint for MOLE. It measures how often a Hunter sees **TAG** at tape-measured distances. A Node server performs the range check and only sends signal quality and tag eligibility to the other phone. The lab uses no accounts or paid services. It tests the GPS mechanic before integrating it into a multiplayer round.
+This is the first technical checkpoint for MOLE. It measures how often a Hunter sees **TAG** at tape-measured distances. A Node server checks the range and shares the room's play area, signal quality, and tag eligibility with paired devices. The lab uses no accounts or paid services.
 
 ## Run on this PC
 
@@ -13,15 +13,36 @@ node .\gps-lab\server.mjs
 
 Open **http://127.0.0.1:4173** in two tabs. In the first tab select **Desktop simulation**, check consent and click **Create test**. Join its pairing code in the other tab. Enable simulated fixes in both tabs. On the Runner tab, set the separation to **5 m**. On the Hunter tab, select **5 m** as the measured distance and start a trial with a **10 m** radius. The TAG button appears on the Hunter, and a successful tap shows confirmation on both. Export CSV after the 15-second trial completes. Two tabs simulate separate clients. Use separate browser profiles or windows if your browser copies tab session state when duplicating a tab.
 
+Desktop simulation uses a sample position near Church Street in Bengaluru. The map starts with a bundled India overview derived from public-domain Natural Earth data. The area locks when the Hunter reports a location with accuracy of 20 m or better. Both phones then see the same circle around a rounded center. The grid is measured in meters, with spacing determined by the chosen radius. The map uses files served by the lab and labels generated on the device. [Natural Earth terms](https://www.naturalearthdata.com/about/terms-of-use/)
+
+### Bundled Bengaluru detail
+
+The Church Street map loads automatically when the room center falls within the bundled central Bengaluru area. It shows municipal road centerlines and building footprints detected from imagery. The Church Street name was matched to BBMP centerline 83342 using public location references and the documented route. The building colors and 7 m heights illustrate 3D form. They are display values. [BBMP road dataset](https://data.opencity.in/dataset/bbmp-roads-centerline-map) · [Microsoft building footprints](https://github.com/microsoft/GlobalMLBuildingFootprints) · [Building data license](public/sites/CDLA-Permissive-2.0.md)
+
+### Add a survey map
+
+The Hunter can attach a **Survey map** when creating the room. Use GeoJSON with longitude and latitude coordinates in that order, up to 256 KB. The file must contain a `FeatureCollection`. Set `properties.kind` on each feature with one of these values.
+
+| Values | Geometry | Optional properties |
+| --- | --- | --- |
+| `road`, `path` | `LineString`, `MultiLineString` | `name`, `class: "major"` and `bridge: true` for roads |
+| `building` | `Polygon`, `MultiPolygon` | `height` in meters for 3D, plus `color` as six-digit hex |
+| `park`, `water` | `Polygon`, `MultiPolygon` | |
+| `shop`, `landmark` | `Point` | `name` |
+
+Only paired devices can download the survey from that room, and the server discards it when the room ends. The survey replaces the bundled detail for the room. Imported footprints without a height appear flat. Areas without bundled or survey coverage display the grid, boundary, and your position.
+
 ## Connect two phones
 
 Both phones must reach the same **trusted HTTPS address** for browser GPS. If you already have a trusted HTTPS reverse proxy, point it at `http://127.0.0.1:4173`. You can also put an authenticated HTTPS tunnel in front of the local server and use its address privately with your testers. If you have a cert and key trusted by both phones for a LAN hostname, the Node server can serve HTTPS directly. Set `MOLE_TLS_CERT` and `MOLE_TLS_KEY` to the two file paths and `MOLE_HOST` to the LAN address to listen on before starting. Keep the server on for the whole session.
 
-On the first phone, keep **Phone GPS** selected and create a test. On the other, join with the pairing code. Enable GPS on both and leave the app open. The blue dot and accuracy ring use this device’s live fix. Drag the map to look around, then tap the location arrow to follow your position again. Old fixes are marked **Last known location** after 15 seconds. The OpenStreetMap tiles require internet access and their requests identify the area you view. The paired phone receives only signal quality and game status.
+On the first phone, keep **Phone GPS** selected and create a test at the play site. On the other, join with the pairing code. Enable GPS on both and leave the app open. The map follows your blue dot and accuracy ring within the play area. Drag to look around, tap the location arrow to follow again, or tap **2D** to see the full circle. TAG requires both phones to be inside it. Weak fixes over 20 m and old fixes over 15 seconds are labeled.
+
+**Map quality** offers Lite, Standard and Rich. The lab lowers quality when frame times stay slow. **Sunlight mode** makes controls solid and increases road contrast. The map needs WebGL2, with GPS and TAG trials available independently. The source modules and verification status are in the [map overview](public/map/MODULE.md) and [traceability ledger](../docs/traceability.md).
 
 The lab uploads the latest high-accuracy browser fix about every 5 seconds. The Hunter polls for TAG every 2 seconds. Each fix must report accuracy of 10 m or better and be younger than 10 seconds. A TAG offer lasts up to 5 seconds, disappears on the next poll when eligibility is lost, and is checked again on tap. One offer per trial keeps repeated alerts from inflating the count.
 
-The server holds the latest coordinates in memory and clears them on **Stop sharing**, on exit, or within about 15 seconds of the fix. The CSV contains no positions or names. Export results before closing the Hunter session. Session data is also discarded when the server restarts or the room expires.
+The server holds the latest raw fix in memory and clears it on **Stop sharing**, on exit, or within about 15 seconds of the fix. The rounded play-area center lasts for the room. The CSV contains no positions or names. Export results before closing the Hunter session. Session data is also discarded when the server restarts or the room expires.
 
 ## Field protocol
 

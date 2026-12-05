@@ -1,0 +1,21 @@
+version: "0.1"
+map:
+  runner: { exact: [self, visible_runner_side_peers], approximate: [] }
+  mole: { exact: [self, visible_runner_side_peers], approximate: [], private: [leak, ping_countdown] }
+  hunter: { exact: [self, visible_hunter_peers], approximate: [runner_side], private: [tag_eligible, cooldown] }
+  ghost: { exact: [self, visible_runner_side_peers], approximate: [hunters], private: [own_ghost_status] }
+  referee: { exact: [active_consenting_players], approximate: [], private: [referee_roster, incident_controls] }
+aliases:
+  public_mole_role: runner
+temporary_reveals:
+  leak: { recipients: [hunter], duration_seconds: 15 }
+  boundary: { recipients: [opposing_side], duration_seconds: 30 }
+before_end:
+  public: [phase, anonymous_catch, vote_outcome]
+  omit: [other_ghost_status, catch_target, individual_ballots, private_roles, tracks]
+after_end:
+  public: [roles, winner, aggregate_stats]
+  omit: [coordinates, tracks, individual_ballots]
+gps_lab:
+  exact: [self_browser_fix]
+  peer_api: [accuracy, age_ms, permitted_tag_state]

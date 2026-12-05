@@ -1,10 +1,14 @@
-import { createLocationMap } from './location-map.js';
+// leak-class: role-scoped (own browser fix and authorized lab state)
+import { createLocationMap } from './map/index.js';
+import { maxSurveyBytes } from './survey.js';
 
 const $ = id => document.getElementById(id);
 const locationMap = createLocationMap({
   canvas: $('location-map'), empty: $('map-empty'), hint: $('map-empty-text'), status: $('map-status'),
-  tileStatus: $('map-tile-status'), controls: $('map-controls'), credit: $('map-credit'),
+  dataStatus: $('map-data-status'), controls: $('map-controls'), footer: $('map-footer'),
+  areaStatus: $('map-area-status'), scale: $('map-scale'),
   recenter: $('map-recenter'), zoomIn: $('map-zoom-in'), zoomOut: $('map-zoom-out'),
+  overview: $('map-overview'), quality: $('map-quality'), sunlight: $('map-sunlight'), qualityNotice: $('quality-notice'),
 });
 const sessionKey = 'mole-gps-lab';
 const anchors = new Map();
@@ -20,6 +24,9 @@ let watch;
 let wakeLock;
 let lastResultSignature;
 let offerVisible = false;
+let tagFrame;
+let surveyRequest;
+let surveyLoaded = false;
 
 async function api(action, data = {}, forSession = session) {
   const headers = { 'Content-Type': 'application/json' };
@@ -39,10 +46,13 @@ function message(copy = '') {
 }
 
 function saveSession(next) {
+  locationMap.reset();
   session = next;
   if (next) sessionStorage.setItem(sessionKey, JSON.stringify(next));
   else sessionStorage.removeItem(sessionKey);
   state = undefined;
+  surveyRequest = undefined;
+  surveyLoaded = false;
   anchors.clear();
   observed.clear();
   lastResultSignature = undefined;
@@ -63,12 +73,27 @@ async function action(run) {
 
 function updateButtons() {
   for (const button of document.querySelectorAll('#entry button, #enable, #stop, #close')) button.disabled = busy;
-  $('start-trial').disabled = busy || !state?.paired || Boolean(state.trial?.active);
+  $('start-trial').disabled = busy || !state?.paired || !state.area || Boolean(state.trial?.active);
   $('tag').disabled = busy;
 }
 
 function setText(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
+}
+
+function paintTagClock(remaining) {
+  cancelAnimationFrame(tagFrame);
+  const button = $('tag');
+  const end = performance.now() + remaining;
+  function frame(now) {
+    if (button.hidden) return;
+    const left = Math.max(0, end - now);
+    if (!left) { button.hidden = true; return; }
+    $('tag-ring').setAttribute('stroke-dasharray', `${left / 50} 100`);
+    setText('tag-seconds', String(Math.ceil(left / 1000)));
+    tagFrame = requestAnimationFrame(frame);
+  }
+  if (remaining > 0) frame(performance.now());
 }
 
 function signalCopy(fix) {
@@ -83,6 +108,23 @@ function updateGeoControls() {
   $('enable').hidden = enabled;
   $('stop').hidden = !enabled;
   setText('enable', simulation ? 'Enable simulated fixes' : 'Enable GPS');
+  setText('map-title', !state?.area ? 'India overview' : simulation ? 'Church Street · Bengaluru' : 'Your play area');
+}
+
+function loadSurvey() {
+  if (!state.hasSurvey || surveyRequest || surveyLoaded) return;
+  const current = session;
+  const request = api('site-map', {}, current);
+  surveyRequest = request;
+  request.then(survey => {
+    if (session !== current) return;
+    locationMap.setSurvey(survey);
+    surveyLoaded = true;
+  }).catch(() => {
+    // The next successful room poll retries a failed download.
+  }).finally(() => {
+    if (surveyRequest === request) surveyRequest = undefined;
+  });
 }
 
 function renderResults(results) {
@@ -111,6 +153,8 @@ function renderResults(results) {
 
 function render() {
   $('lab').hidden = false;
+  locationMap.setArea(state.area);
+  loadSurvey();
   const hunter = state.role === 'hunter';
   setText('role-title', hunter ? 'Hunter' : 'Runner');
   setText('mode-label', state.mode === 'gps' ? 'Phone GPS' : 'Desktop simulation');
@@ -123,12 +167,14 @@ function render() {
   const { trial } = state;
   let copy = hunter ? 'Put both phones at the measured marks, then start.' : 'Keep this page open and wait for the Hunter to start.';
   if (!state.paired) copy = 'Waiting for the Runner to join with the pairing code.';
+  else if (!state.area) copy = 'Waiting for the Hunter’s position to lock the play area.';
   else if (trial?.tagged) copy = 'TAG confirmed.';
   else if (trial?.active) copy = `Trial ${trial.id} running at the ${trial.trueDistance} m mark.`;
   else if (trial && !hunter) copy = `Trial ${trial.id} finished. Wait for the next mark.`;
   setText('trial-note', copy);
   const showTag = state.tag && document.visibilityState === 'visible';
   $('tag').hidden = !showTag;
+  paintTagClock(showTag ? state.tagRemainingMs : 0);
   if (showTag && !offerVisible) navigator.vibrate?.(200);
   offerVisible = showTag;
   if (showTag && !observed.has(trial.id)) {
@@ -186,7 +232,7 @@ async function poll() {
 
 function simulatedFix() {
   const metres = state?.role === 'runner' ? Number($('sim-distance').value) : 0;
-  return { lat: 12.9764 + metres / 111_194.927, lng: 77.5907, accuracy: 3, at: Date.now() };
+  return { lat: 12.97445 + metres / 111_194.927, lng: 77.60612, accuracy: 3, at: Date.now() };
 }
 
 function uploadFix() {
@@ -230,9 +276,9 @@ function enableSharing() {
   void keepAwake();
   watch = navigator.geolocation.watchPosition(position => {
     if (!enabled) return;
-    const { latitude: lat, longitude: lng, accuracy } = position.coords;
+    const { latitude: lat, longitude: lng, accuracy, heading } = position.coords;
     const firstFix = !latest;
-    latest = { lat, lng, accuracy, at: position.timestamp };
+    latest = { lat, lng, accuracy, heading, at: position.timestamp };
     locationMap.update(latest);
     if (firstFix) uploadFix();
   }, error => {
@@ -253,13 +299,22 @@ function endSharing(mapMessage = 'See your position and GPS accuracy.') {
   updateGeoControls();
 }
 
+async function readSurveyFile() {
+  const [file] = $('survey-file').files;
+  if (!file) return undefined;
+  if (file.size > maxSurveyBytes) throw new Error('Choose a survey file of 256 KB or less.');
+  try { return JSON.parse(await file.text()); }
+  catch { throw new Error('The survey file must contain valid GeoJSON.'); }
+}
+
 function join(actionName, fields) {
   return action(async () => {
     if (!$('consent').checked) {
       $('consent').focus();
       throw new Error('Confirm consent before continuing.');
     }
-    saveSession(await api(actionName, { ...fields, consent: true }, null));
+    const survey = actionName === 'create' ? await readSurveyFile() : undefined;
+    saveSession(await api(actionName, { ...fields, survey, consent: true }, null));
     setText('geo-note', '');
     await poll();
   });
@@ -267,7 +322,7 @@ function join(actionName, fields) {
 
 $('create-form').addEventListener('submit', event => {
   event.preventDefault();
-  void join('create', { mode: $('mode').value });
+  void join('create', { mode: $('mode').value, areaRadius: Number($('area-radius').value) });
 });
 $('join-form').addEventListener('submit', event => {
   event.preventDefault();
