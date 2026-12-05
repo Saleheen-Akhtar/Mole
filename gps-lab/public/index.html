@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#192824">
+  <title>MOLE / GPS lab</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner"><strong>MOLE <span>/</span> GPS LAB</strong><span id="connection">Two-phone test</span></div>
+  </header>
+  <main class="container">
+    <section id="entry" aria-labelledby="entry-title">
+      <h1 id="entry-title">Can phones tag<br>at ten metres?</h1>
+      <p class="intro">Pair a Hunter and a Runner. Use measured distances and see how fast GPS enables a tag.</p>
+      <label class="consent"><input id="consent" type="checkbox"> <span>I’m 18+ and agree to share temporary location fixes for this test. Each device maps its own position. OpenStreetMap serves tiles for the area you view.</span></label>
+      <div class="entry-grid">
+        <form id="create-form" class="card">
+          <h2>Hunter</h2>
+          <label for="mode">Test mode</label>
+          <select id="mode"><option value="gps">Phone GPS</option><option value="simulation">Desktop simulation</option></select>
+          <button type="submit">Create test</button>
+        </form>
+        <form id="join-form" class="card">
+          <h2>Runner</h2>
+          <label for="join-code">Pairing code</label>
+          <input id="join-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" maxlength="6" pattern="[A-Za-z2-9]{6}" required>
+          <button type="submit" class="secondary">Join test</button>
+        </form>
+      </div>
+    </section>
+
+    <div id="lab" hidden>
+      <section class="lab-heading" aria-labelledby="role-title">
+        <div><p class="eyebrow" id="mode-label"></p><h1 id="role-title"></h1></div>
+        <div class="code"><span>Pairing code</span><strong id="room-code"></strong></div>
+      </section>
+      <section class="map-panel" aria-labelledby="map-title">
+        <div id="location-map" class="map-canvas" role="group" aria-label="Street map of your location" hidden></div>
+        <div id="map-empty" class="map-empty">
+          <span class="map-empty-icon" aria-hidden="true"><i class="location-arrow"></i></span>
+          <p id="map-empty-text">See your position and GPS accuracy.</p>
+          <button id="enable" type="button">Enable GPS</button>
+        </div>
+        <div class="map-header">
+          <h2 id="map-title">Your location</h2>
+          <p id="map-status" class="map-status" aria-live="polite" hidden></p>
+        </div>
+        <p id="map-tile-status" class="map-tile-status" role="status" hidden>Street map tiles unavailable</p>
+        <div id="map-controls" class="map-controls" hidden>
+          <button id="map-recenter" type="button" aria-label="Recenter on your location" aria-pressed="true" title="Recenter on your location"><i class="location-arrow" aria-hidden="true"></i></button>
+          <div class="map-zoom">
+            <button id="map-zoom-in" type="button" aria-label="Zoom in">+</button>
+            <button id="map-zoom-out" type="button" aria-label="Zoom out">−</button>
+          </div>
+        </div>
+        <div id="map-credit" class="map-credit" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
+      </section>
+      <div class="lab-grid">
+        <section class="card" aria-labelledby="signal-title">
+          <h2 id="signal-title">Location signals</h2>
+          <dl class="signals">
+            <div><dt>This phone</dt><dd id="own-fix">Waiting for fix</dd></div>
+            <div><dt>Other phone</dt><dd id="other-fix">Waiting to pair</dd></div>
+          </dl>
+          <button id="stop" type="button" class="secondary" hidden>Stop sharing</button>
+          <p id="geo-note" class="muted" aria-live="polite"></p>
+          <div id="sim-controls" hidden>
+            <label for="sim-distance">Simulated separation <output id="sim-distance-value">20 m</output></label>
+            <input id="sim-distance" type="range" min="0" max="30" value="20">
+          </div>
+        </section>
+        <section class="card trial" aria-labelledby="trial-title">
+          <h2 id="trial-title">Tag trial</h2>
+          <form id="trial-form" class="trial-form" hidden>
+            <label for="distance">Measured distance<select id="distance"><option value="5">5 m</option><option value="10" selected>10 m</option><option value="15">15 m</option><option value="20">20 m</option></select></label>
+            <label for="radius">Tag radius<select id="radius"><option value="8">8 m</option><option value="10" selected>10 m</option><option value="12">12 m</option><option value="15">15 m</option></select></label>
+            <label for="hold">Confirm time<select id="hold"><option value="0">Immediate</option><option value="2000">2 seconds</option></select></label>
+            <label for="site">Test setting<select id="site"><option value="open">Open sky</option><option value="canopy">Tree cover</option><option value="buildings">Near buildings</option></select></label>
+            <button id="start-trial" type="submit">Start 15-second trial</button>
+          </form>
+          <p id="trial-note" class="muted" role="status">Waiting for both phones.</p>
+          <button id="tag" class="tag" type="button" hidden>TAG</button>
+        </section>
+      </div>
+      <section id="results" class="card results" aria-labelledby="results-title" hidden>
+        <div class="results-heading"><h2 id="results-title">Completed trials</h2><button id="export" class="secondary" type="button" disabled>Export CSV</button></div>
+        <p id="summary" class="muted">Results appear here after each trial.</p>
+        <div id="table-wrap" class="table-wrap" hidden>
+          <table>
+            <thead><tr><th scope="col">Mark</th><th scope="col">Rule</th><th scope="col">Fix at mark</th><th scope="col">TAG display</th><th scope="col">Tap</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <button id="close" class="text-button" type="button">Leave test</button>
+    </div>
+    <p id="message" class="message" role="alert" hidden></p>
+  </main>
+</body>
+</html>
